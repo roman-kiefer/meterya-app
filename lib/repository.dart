@@ -64,8 +64,12 @@ class Repository {
 
   bool isOperator = false;
   String? subject;
-  Future<bool> hasHeatConfiguration(String ws) async =>
-      (await api.request('/api/v1/workspaces/$ws/power-to-heat') as List)
+  Future<bool> hasHeatConfiguration(String ws, {Duration? readTimeout}) async =>
+      (await api.request(
+                '/api/v1/workspaces/$ws/power-to-heat',
+                readTimeout: readTimeout,
+              )
+              as List)
           .isNotEmpty;
   Future<List<HeatReport>> heatReports(String ws) async =>
       (await api.request('/api/v1/workspaces/$ws/power-to-heat') as List)
@@ -96,8 +100,15 @@ class Repository {
     );
   }
 
-  Future<List<MeterTransition>> transitions(String ws) async =>
-      (await api.request('/api/v1/workspaces/$ws/transitions') as List)
+  Future<List<MeterTransition>> transitions(
+    String ws, {
+    Duration? readTimeout,
+  }) async =>
+      (await api.request(
+                '/api/v1/workspaces/$ws/transitions',
+                readTimeout: readTimeout,
+              )
+              as List)
           .map((v) => MeterTransition.fromJson(v as Map<String, dynamic>))
           .toList();
   Future<void> recordTransition(
@@ -231,8 +242,10 @@ class Repository {
     );
   }
 
-  Future<List<Workspace>> session() async {
-    final data = await api.request('/api/v1/me') as Map<String, dynamic>;
+  Future<List<Workspace>> session({Duration? readTimeout}) async {
+    final data =
+        await api.request('/api/v1/me', readTimeout: readTimeout)
+            as Map<String, dynamic>;
     api.csrf = data['csrf_token'] as String;
     isOperator = data['operator'] == true;
     subject = data['subject'] as String?;
@@ -241,9 +254,10 @@ class Repository {
         .toList();
   }
 
-  Future<List<Point>> points(String workspace) async =>
+  Future<List<Point>> points(String workspace, {Duration? readTimeout}) async =>
       (await api.request(
                 '/api/v1/workspaces/$workspace/points?include_archived=true',
+                readTimeout: readTimeout,
               )
               as List)
           .map((p) => Point.fromJson(p as Map<String, dynamic>))

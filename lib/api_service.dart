@@ -132,12 +132,14 @@ class ApiService {
     String path, {
     Map<String, dynamic>? body,
     String? idempotencyKey,
+    Duration? readTimeout,
   }) async {
     final headers = <String, String>{'Accept': 'application/json'};
     final url = base.resolve(path);
     final http.Response response;
     if (body == null) {
-      response = await client.get(url, headers: headers);
+      final read = client.get(url, headers: headers);
+      response = await (readTimeout == null ? read : read.timeout(readTimeout));
     } else {
       headers.addAll({
         'Content-Type': 'application/json',
