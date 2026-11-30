@@ -50,12 +50,21 @@ class AdaptiveFormDialog extends StatelessWidget {
       label: title,
       child: content,
     );
-    return MediaQuery.sizeOf(context).width < 600
-        ? Dialog.fullscreen(child: labeledContent)
-        : Dialog(
-            constraints: const BoxConstraints(maxWidth: 900),
-            clipBehavior: Clip.antiAlias,
-            child: labeledContent,
-          );
+    final fullscreen = MediaQuery.sizeOf(context).width < 600;
+    // Keep the same dialog subtree so resizing preserves focus and scroll state.
+    return Dialog(
+      constraints: fullscreen
+          ? const BoxConstraints.expand()
+          : const BoxConstraints(maxWidth: 900),
+      insetPadding: fullscreen ? EdgeInsets.zero : null,
+      shape: fullscreen ? const RoundedRectangleBorder() : null,
+      elevation: fullscreen ? 0 : null,
+      backgroundColor: fullscreen
+          ? DialogTheme.of(context).backgroundColor ??
+                Theme.of(context).colorScheme.surface
+          : null,
+      clipBehavior: Clip.antiAlias,
+      child: labeledContent,
+    );
   }
 }

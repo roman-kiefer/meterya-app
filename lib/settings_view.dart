@@ -26,6 +26,8 @@ class SettingsView extends StatefulWidget {
 }
 
 class _SettingsViewState extends State<SettingsView> {
+  static const _metersTabIndex = 1;
+
   // TabBarView reparents pages during non-adjacent tab transitions. Preserve
   // the loaded members while shared model notifications rebuild the tabs.
   final membersKey = GlobalKey();
@@ -38,16 +40,29 @@ class _SettingsViewState extends State<SettingsView> {
     super.dispose();
   }
 
-  Future<void> _openMeterReplacement() async {
+  bool _isMetersTabSettled(TabController tabs) =>
+      tabs.index == _metersTabIndex && tabs.animation?.value == _metersTabIndex;
+
+  Future<void> _openMeterReplacement(TabController tabs) async {
     meterReplacementFocus.requestFocus();
-    final saved = await showDialog<bool>(
+    final workspaceId = model.workspace?.id;
+    final virtualRoot = await showDialog<String>(
       context: context,
       builder: (_) => TransitionView(model: model),
     );
     if (!mounted) return;
-    if (saved != true) await model.refresh();
+    await model.refresh(readTimeout: const Duration(seconds: 10));
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (virtualRoot != null &&
+        _isMetersTabSettled(tabs) &&
+        model.signedIn &&
+        model.workspace?.id == workspaceId &&
+        model.workspace?.isAdmin == true) {
+      await showVirtualPointDialog(context, model, root: virtualRoot);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
+          _isMetersTabSettled(tabs) &&
           ModalRoute.isCurrentOf(context) == true &&
           meterReplacementFocus.context != null) {
         meterReplacementFocus.requestFocus();
@@ -231,12 +246,18 @@ class _SettingsViewState extends State<SettingsView> {
                                         icon: const Icon(Icons.add),
                                         label: Text(l.createPoint),
                                       ),
-                                    OutlinedButton(
-                                      focusNode: meterReplacementFocus,
-                                      onPressed: model.busy
-                                          ? null
-                                          : _openMeterReplacement,
-                                      child: Text(l.transitionTitle),
+                                    Builder(
+                                      builder: (context) => OutlinedButton(
+                                        focusNode: meterReplacementFocus,
+                                        onPressed: model.busy
+                                            ? null
+                                            : () => _openMeterReplacement(
+                                                DefaultTabController.of(
+                                                  context,
+                                                ),
+                                              ),
+                                        child: Text(l.transitionTitle),
+                                      ),
                                     ),
                                     OutlinedButton.icon(
                                       onPressed: model.busy

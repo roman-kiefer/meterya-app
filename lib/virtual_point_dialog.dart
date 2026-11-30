@@ -173,15 +173,22 @@ class _VirtualPointDialogState extends State<VirtualPointDialog> {
                   DropdownButtonFormField<String>(
                     key: ValueKey(type),
                     initialValue: type,
+                    isExpanded: true,
                     decoration: InputDecoration(labelText: l.virtualType),
                     items: [
                       DropdownMenuItem(
                         value: 'SEQUENCE',
-                        child: Text(l.virtualSequence),
+                        child: Text(
+                          l.virtualSequence,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       DropdownMenuItem(
                         value: 'HEAT',
-                        child: Text(l.virtualHeat),
+                        child: Text(
+                          l.virtualHeat,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                     onChanged: widget.existing != null || saving

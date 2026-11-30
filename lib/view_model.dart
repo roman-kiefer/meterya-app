@@ -83,15 +83,22 @@ class ViewModel extends ChangeNotifier {
   List<Point> get activePoints => points.where((p) => !p.archived).toList();
   List<Point> get archivedPoints => points.where((p) => p.archived).toList();
 
-  Future<void> _loadWorkspace(Workspace? selected) async {
+  Future<void> _loadWorkspace(
+    Workspace? selected, {
+    Duration? readTimeout,
+  }) async {
     final loaded = selected == null
         ? <Point>[]
-        : await repository.points(selected.id);
+        : await repository.points(selected.id, readTimeout: readTimeout);
     final hasHeat =
-        selected != null && await repository.hasHeatConfiguration(selected.id);
+        selected != null &&
+        await repository.hasHeatConfiguration(
+          selected.id,
+          readTimeout: readTimeout,
+        );
     final transitions = selected == null
         ? <MeterTransition>[]
-        : await repository.transitions(selected.id);
+        : await repository.transitions(selected.id, readTimeout: readTimeout);
     workspace = selected;
     points = loaded;
     hasHeatConfiguration = hasHeat;
@@ -126,17 +133,20 @@ class ViewModel extends ChangeNotifier {
         (end == null || end.compareTo('$year-01-01') > 0);
   }).toList();
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({Duration? readTimeout}) async {
     final selected = workspace?.id;
-    workspaces = await repository.session();
+    workspaces = await repository.session(readTimeout: readTimeout);
     signedIn = true;
     final nextWorkspace =
         workspaces.where((w) => w.id == selected).firstOrNull ??
         workspaces.firstOrNull;
-    await _loadWorkspace(nextWorkspace);
+    await _loadWorkspace(nextWorkspace, readTimeout: readTimeout);
   }
 
-  Future<void> refresh() => run(_refresh).then((_) {});
+  Future<void> refresh({Duration? readTimeout}) async {
+    await run(() => _refresh(readTimeout: readTimeout));
+  }
+
   Future<bool> createWorkspace(String name, String key) => run(() async {
     final created = await repository.createWorkspace(name, key);
     workspace = created;

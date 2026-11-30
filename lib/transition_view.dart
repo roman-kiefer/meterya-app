@@ -90,16 +90,7 @@ class _TransitionViewState extends State<TransitionView> {
       return;
     }
 
-    final model = widget.model;
-    await model.refresh();
-    if (!mounted) return;
-    if (createVirtual &&
-        model.signedIn &&
-        model.workspace?.id == workspace.id &&
-        model.workspace?.isAdmin == true) {
-      await showVirtualPointDialog(context, model, root: old.id);
-    }
-    if (mounted) Navigator.pop(context, true);
+    Navigator.pop(context, createVirtual ? old.id : null);
   }
 
   @override

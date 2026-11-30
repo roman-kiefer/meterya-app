@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'navigation_helpers.dart';
 import 'package:meterya_app/settings_view.dart';
 import 'package:meterya_app/overview_frame.dart';
@@ -12,6 +13,7 @@ import 'package:meterya_app/main.dart';
 import 'package:meterya_app/repository.dart';
 import 'package:meterya_app/transition_view.dart';
 import 'package:meterya_app/view_model.dart';
+import 'package:meterya_app/virtual_point_dialog.dart';
 
 class SettingsFixture {
   String workspaceName = 'Haushalt', pointName = 'Haus';
@@ -20,6 +22,7 @@ class SettingsFixture {
   bool archived = false, conflict = false, deleted = false;
   bool expired = false;
   bool hasReplacement = false;
+  Completer<void>? replacementRefresh;
   final String role;
   final requests = <http.Request>[];
   late final client = MockClient((r) async {
@@ -68,6 +71,9 @@ class SettingsFixture {
       }
       response = {};
     } else if (r.url.path == '/api/v1/me') {
+      if (replacementRefresh case final refresh?) {
+        await refresh.future;
+      }
       response = {
         'csrf_token': 'csrf',
         'workspaces': [
@@ -76,6 +82,15 @@ class SettingsFixture {
             'name': workspaceName,
             'version': workspaceVersion,
             'role': role,
+          },
+        ],
+      };
+    } else if (r.url.path.endsWith('/virtual-points')) {
+      response = {
+        'transitions': [
+          {
+            'old_point': 'point',
+            'new_points': ['replacement'],
           },
         ],
       };
@@ -195,7 +210,7 @@ void main() {
       } else {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         final focusContext = FocusManager.instance.primaryFocus!.context!;
-        expect(ModalRoute.of(focusContext), isA<DialogRoute<bool>>());
+        expect(ModalRoute.of(focusContext), isA<DialogRoute<String>>());
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       }
       await tester.pumpAndSettle();
@@ -211,7 +226,80 @@ void main() {
     });
   }
 
-  testWidgets('replacement stays open after failure and closes after saving', (
+  testWidgets('replacement keeps date focus while crossing the breakpoint', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(620, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fixture = SettingsFixture();
+    addTearDown(fixture.dispose);
+    await fixture.open(tester);
+    await tapVisible(tester, find.text('Zähler & Tarife'));
+    await tapVisible(tester, meterReplacement);
+
+    final editor = find.descendant(
+      of: transitionView,
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(editor, '2026-01-02');
+    final focusNode = tester.widget<EditableText>(editor).focusNode;
+    expect(focusNode.hasFocus, isTrue);
+
+    for (final width in [580.0, 620.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(editor);
+      expect(field.focusNode, same(focusNode));
+      expect(field.focusNode.hasFocus, isTrue);
+      expect(field.controller.text, '2026-01-02');
+    }
+  });
+
+  testWidgets('replacement cancel restores navigation after a read timeout', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fixture = SettingsFixture();
+    addTearDown(fixture.dispose);
+    await fixture.open(tester);
+    await tapVisible(tester, find.text('Zähler & Tarife'));
+    await tapVisible(tester, meterReplacement);
+
+    final refresh = fixture.replacementRefresh = Completer<void>();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(transitionView, findsNothing);
+    expect(fixture.model.busy, isTrue);
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(fixture.model.busy, isFalse);
+    expect(fixture.model.error, 'INTERNAL_ERROR');
+    expect(
+      tester
+          .widget<NavigationRail>(find.byType(NavigationRail))
+          .onDestinationSelected,
+      isNotNull,
+    );
+    expect(
+      tester.widget<OutlinedButton>(meterReplacement).focusNode!.hasFocus,
+      isTrue,
+    );
+
+    fixture.workspaceName = 'Late response';
+    refresh.complete();
+    await tester.pumpAndSettle();
+    expect(fixture.model.workspace!.name, 'Haushalt');
+    expect(fixture.requests.where((r) => r.method == 'POST'), isEmpty);
+  });
+
+  testWidgets('replacement stays open after failure and closes before refresh', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -263,13 +351,104 @@ void main() {
     );
 
     fixture.conflict = false;
+    final refreshed = fixture.replacementRefresh = Completer<void>();
+    await tapVisible(
+      tester,
+      find.widgetWithText(CheckboxListTile, 'Virtuellen Zähler anlegen'),
+    );
     await tapVisible(tester, record);
-    await tapVisible(tester, find.text('Speichern'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(fixture.archived, isTrue);
+    expect(fixture.model.busy, isTrue);
     expect(transitionView, findsNothing);
     expect(meterReplacement, findsOneWidget);
+    expect(find.byType(VirtualPointDialog), findsNothing);
+    expect(fixture.model.points.first.archived, isFalse);
+
+    refreshed.complete();
+    await tester.pumpAndSettle();
     expect(fixture.model.points.first.archived, isTrue);
+    final virtualDialog = find.byType(VirtualPointDialog);
+    expect(tester.widget<VirtualPointDialog>(virtualDialog).root, 'point');
+    await tapVisible(tester, find.text('Abbrechen'));
+    expect(
+      tester.widget<OutlinedButton>(meterReplacement).focusNode!.hasFocus,
+      isTrue,
+    );
     expect(fixture.requests.where((r) => r.method == 'POST'), hasLength(2));
   });
+
+  for (final swipeToOtherTab in [false, true]) {
+    final tabSwitch = swipeToOtherTab
+        ? 'during a tab swipe'
+        : 'after a tab tap';
+    testWidgets('replacement skips the virtual dialog $tabSwitch', (
+      tester,
+    ) async {
+      final fixture = SettingsFixture()..hasReplacement = true;
+      addTearDown(fixture.dispose);
+      await fixture.open(tester);
+      await tapVisible(tester, find.text('Zähler & Tarife'));
+      await tapVisible(tester, meterReplacement);
+      await tapVisible(tester, find.byType(DropdownButtonFormField<String>));
+      await tapVisible(tester, find.text('Haus · 123').last);
+      await tapVisible(
+        tester,
+        find.widgetWithText(CheckboxListTile, 'Neuer Zähler'),
+      );
+      await tapVisible(
+        tester,
+        find.widgetWithText(CheckboxListTile, 'Virtuellen Zähler anlegen'),
+      );
+      final record = find.text('Zählerwechsel festhalten');
+      final list = find
+          .descendant(of: transitionView, matching: find.byType(Scrollable))
+          .first;
+      await tester.scrollUntilVisible(record, 180, scrollable: list);
+      await tapVisible(tester, record);
+
+      final refresh = fixture.replacementRefresh = Completer<void>();
+      await tester.tap(find.text('Speichern'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(transitionView, findsNothing);
+      expect(fixture.model.busy, isTrue);
+
+      TestGesture? swipe;
+      if (swipeToOtherTab) {
+        final tabs = DefaultTabController.of(
+          tester.element(find.byType(TabBar)),
+        );
+        final bounds = tester.getRect(find.byType(TabBarView));
+        swipe = await tester.startGesture(
+          Offset(bounds.left + 20, bounds.center.dy),
+        );
+        await swipe.moveBy(const Offset(30, 0));
+        await swipe.moveBy(Offset(bounds.width * 0.8, 0));
+        await tester.pump();
+        expect(tabs.index, 1);
+        expect(tabs.offset, lessThan(-0.5));
+      } else {
+        await tester.tap(find.text('Allgemein'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Workspaces verwalten').hitTestable(), findsOneWidget);
+      }
+
+      refresh.complete();
+      await tester.pumpAndSettle();
+      expect(fixture.model.points.first.archived, isTrue);
+      expect(find.byType(VirtualPointDialog), findsNothing);
+      if (swipe != null) {
+        await swipe.up();
+        await tester.pumpAndSettle();
+        expect(find.byType(VirtualPointDialog), findsNothing);
+      }
+      expect(find.text('Workspaces verwalten').hitTestable(), findsOneWidget);
+    });
+  }
 
   testWidgets(
     'settings separate tasks and open tariff editor on a narrow screen',
