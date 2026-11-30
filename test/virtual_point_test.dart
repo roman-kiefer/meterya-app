@@ -233,30 +233,126 @@ void main() {
       }
     },
   );
-  testWidgets(
-    'calculated periods explain sources and grid/PV with server yearly total',
-    (tester) async {
-      final point = Point.fromJson(virtualFixture(heat: true));
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: VirtualReadingsView(point: point, year: 2026)),
+  Future<void> pumpPeriods(
+    WidgetTester tester,
+    Point point, {
+    double width = 1280,
+    int year = 2026,
+  }) async {
+    tester.view.physicalSize = Size(width, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: meteryaTheme(brightness: Brightness.light),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: VirtualReadingsView(point: point, year: year),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Berechnete Zeiträume'), findsOneWidget);
-      expect(find.text('Alt, Neu'), findsOneWidget);
-      expect(find.textContaining('Haus/PV: 10'), findsOneWidget);
-      expect(find.text('Jahressumme'), findsOneWidget);
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder inTable(String text) =>
+      find.descendant(of: find.byType(Table), matching: find.text(text));
+
+  testWidgets('calculated periods are a table with grid/PV columns', (
+    tester,
+  ) async {
+    final fixture = virtualFixture(heat: true);
+    final annual = (fixture['annual'] as List).single as Map<String, dynamic>;
+    final position =
+        (annual['positions'] as List).first as Map<String, dynamic>;
+    position['quantity'] = '25.000000';
+    await pumpPeriods(tester, Point.fromJson(fixture));
+    expect(find.text('Berechnete Zeiträume'), findsOneWidget);
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.byType(Card), findsOneWidget);
+    for (final header in ['Zeitraum', 'Menge', 'Bezug', 'Haus/PV', 'Quellen']) {
+      expect(inTable(header), findsOneWidget, reason: header);
+    }
+    expect(inTable('1.1.2026 – 1.2.2026'), findsOneWidget);
+    expect(inTable('20 kWh'), findsOneWidget);
+    expect(inTable('10 kWh'), findsNWidgets(2));
+    expect(inTable('Alt, Neu'), findsOneWidget);
+    expect(inTable('Jahressumme'), findsOneWidget);
+    expect(inTable('25 kWh'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow period table shows grid/PV below the quantity', (
+    tester,
+  ) async {
+    await pumpPeriods(
+      tester,
+      Point.fromJson(virtualFixture(heat: true)),
+      width: 390,
+    );
+    expect(find.byType(Table), findsOneWidget);
+    expect(inTable('Haus/PV'), findsNothing);
+    expect(inTable('Bezug: 10 kWh\nHaus/PV: 10 kWh'), findsOneWidget);
+    expect(inTable('Alt, Neu'), findsOneWidget);
+    expect(inTable('Jahressumme'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [390.0, 1280.0]) {
+    testWidgets('period table without grid/PV has no split columns at $width', (
+      tester,
+    ) async {
+      await pumpPeriods(tester, Point.fromJson(virtualFixture()), width: width);
+      for (final header in ['Zeitraum', 'Menge', 'Quellen']) {
+        expect(inTable(header), findsOneWidget, reason: header);
+      }
+      expect(inTable('Bezug'), findsNothing);
+      expect(inTable('Haus/PV'), findsNothing);
+      expect(find.textContaining('Haus/PV:'), findsNothing);
+      expect(inTable('20 kWh'), findsNWidgets(2));
+      expect(inTable('Alt, Neu'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Bezug'));
-      await tester.pumpAndSettle();
-      expect(find.text('Bezug: 10 kWh'), findsNWidgets(2));
-      expect(find.textContaining('Haus/PV: 10'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    });
+  }
+
+  testWidgets('register tabs switch the period table', (tester) async {
+    await pumpPeriods(tester, Point.fromJson(virtualFixture(heat: true)));
+    await tester.tap(find.text('Bezug').first);
+    await tester.pumpAndSettle();
+    expect(inTable('Haus/PV'), findsNothing);
+    expect(inTable('10 kWh'), findsNWidgets(2));
+    expect(inTable('Jahressumme'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('years without periods keep the empty state', (tester) async {
+    await pumpPeriods(
+      tester,
+      Point.fromJson(virtualFixture(heat: true)),
+      year: 2025,
+    );
+    expect(find.text('Noch keine Verbrauchsdaten'), findsOneWidget);
+    expect(find.byType(Table), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty periods keep the warning and available year total', (
+    tester,
+  ) async {
+    final fixture = virtualFixture();
+    final virtual = fixture['virtual'] as Map<String, dynamic>;
+    virtual['periods'] = [];
+    virtual['flags'] = ['SOURCE_MISSING'];
+
+    await pumpPeriods(tester, Point.fromJson(fixture));
+
+    expect(find.text('Noch keine Verbrauchsdaten'), findsOneWidget);
+    expect(find.textContaining('Eine benötigte Quelle'), findsOneWidget);
+    expect(find.text('Jahressumme'), findsOneWidget);
+    expect(find.text('Bezug: 20 kWh'), findsOneWidget);
+    expect(find.byType(Table), findsNothing);
+  });
   testWidgets(
     'creating a branch virtual meter requires an explicit physical continuation',
     (tester) async {
