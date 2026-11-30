@@ -61,6 +61,5 @@ class TransitionViewModel extends ChangeNotifier {
       key,
       continuation: continuation,
     );
-    records = await repository.transitions(workspace);
   });
 }

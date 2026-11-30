@@ -3,12 +3,14 @@ import 'package:meterya_app/settings_view.dart';
 import 'package:meterya_app/overview_frame.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:meterya_app/api_service.dart';
 import 'package:meterya_app/main.dart';
 import 'package:meterya_app/repository.dart';
+import 'package:meterya_app/transition_view.dart';
 import 'package:meterya_app/view_model.dart';
 
 class SettingsFixture {
@@ -17,6 +19,7 @@ class SettingsFixture {
   int workspaceVersion = 1, pointVersion = 3;
   bool archived = false, conflict = false, deleted = false;
   bool expired = false;
+  bool hasReplacement = false;
   final String role;
   final requests = <http.Request>[];
   late final client = MockClient((r) async {
@@ -41,6 +44,13 @@ class SettingsFixture {
       if (r.url.path == '/api/v1/workspaces/ws/rename') {
         expect(body['expected_version'], workspaceVersion);
         workspaceName = body['name'] as String;
+        workspaceVersion++;
+      } else if (r.url.path.endsWith('/transitions')) {
+        expect(body['old_point'], 'point');
+        expect(body['new_points'], ['replacement']);
+        expect(body['expected_version'], workspaceVersion);
+        archived = true;
+        pointVersion++;
         workspaceVersion++;
       } else {
         expect(body['expected_version'], pointVersion);
@@ -101,6 +111,19 @@ class SettingsFixture {
                   },
                 ],
               },
+              if (hasReplacement)
+                {
+                  'id': 'replacement',
+                  'name': 'Neuer Zähler',
+                  'version': 1,
+                  'meter': {
+                    'serial': '456',
+                    'registers': [
+                      {'id': 'reg2', 'direction': 'IMPORT', 'unit': 'kWh'},
+                    ],
+                  },
+                  'readings': [],
+                },
             ];
     }
     return http.Response(jsonEncode(response), 200);
@@ -137,6 +160,117 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  final meterReplacement = find.widgetWithText(OutlinedButton, 'Zählerwechsel');
+  final transitionView = find.byType(TransitionView);
+
+  for (final width in [360.0, 1200.0]) {
+    testWidgets('replacement dialog opens and cancels at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final fixture = SettingsFixture();
+      addTearDown(fixture.dispose);
+      await fixture.open(tester);
+      await tapVisible(tester, find.text('Zähler & Tarife'));
+
+      await tapVisible(tester, meterReplacement);
+      final dialog = find.descendant(
+        of: transitionView,
+        matching: find.byType(Dialog),
+      );
+      expect(dialog, findsOneWidget);
+      final surface = find
+          .descendant(of: dialog, matching: find.byType(Material))
+          .first;
+      expect(tester.getSize(surface).width, width < 600 ? width : 900);
+      final close = find.byTooltip('Schließen');
+      expect(close, findsOneWidget);
+
+      fixture.pointName = 'Aktualisierter Zähler';
+      if (width < 600) {
+        await tester.tap(close);
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        final focusContext = FocusManager.instance.primaryFocus!.context!;
+        expect(ModalRoute.of(focusContext), isA<DialogRoute<bool>>());
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      }
+      await tester.pumpAndSettle();
+
+      expect(dialog, findsNothing);
+      expect(meterReplacement, findsOneWidget);
+      expect(
+        tester.widget<OutlinedButton>(meterReplacement).focusNode!.hasFocus,
+        isTrue,
+      );
+      expect(find.text('Aktualisierter Zähler'), findsWidgets);
+      expect(fixture.requests.where((r) => r.method == 'POST'), isEmpty);
+    });
+  }
+
+  testWidgets('replacement stays open after failure and closes after saving', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final fixture = SettingsFixture()..hasReplacement = true;
+    addTearDown(fixture.dispose);
+    await fixture.open(tester);
+    await tapVisible(tester, find.text('Zähler & Tarife'));
+    await tapVisible(tester, meterReplacement);
+
+    final oldMeter = find.byType(DropdownButtonFormField<String>);
+    await tapVisible(tester, oldMeter);
+    await tapVisible(tester, find.text('Haus · 123').last);
+    await tapVisible(
+      tester,
+      find.widgetWithText(CheckboxListTile, 'Neuer Zähler'),
+    );
+    final record = find.text('Zählerwechsel festhalten');
+    final list = find
+        .descendant(of: transitionView, matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(record, 180, scrollable: list);
+    await tapVisible(tester, record);
+    expect(find.text('Zählerwechsel bestätigen'), findsOneWidget);
+    await tapVisible(tester, find.text('Abbrechen'));
+    expect(transitionView, findsOneWidget);
+    expect(fixture.requests.where((r) => r.method == 'POST'), isEmpty);
+
+    fixture.conflict = true;
+    await tapVisible(tester, record);
+    await tapVisible(tester, find.text('Speichern'));
+    expect(transitionView, findsOneWidget);
+    expect(fixture.model.points.first.archived, isFalse);
+    expect(
+      find.text(
+        'Die Daten wurden geändert. Bitte aktualisieren und erneut versuchen.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.widgetWithText(CheckboxListTile, 'Neuer Zähler'),
+          )
+          .value,
+      isTrue,
+    );
+
+    fixture.conflict = false;
+    await tapVisible(tester, record);
+    await tapVisible(tester, find.text('Speichern'));
+    expect(transitionView, findsNothing);
+    expect(meterReplacement, findsOneWidget);
+    expect(fixture.model.points.first.archived, isTrue);
+    expect(fixture.requests.where((r) => r.method == 'POST'), hasLength(2));
+  });
+
   testWidgets(
     'settings separate tasks and open tariff editor on a narrow screen',
     (tester) async {

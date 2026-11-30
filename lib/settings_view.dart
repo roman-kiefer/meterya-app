@@ -29,7 +29,31 @@ class _SettingsViewState extends State<SettingsView> {
   // TabBarView reparents pages during non-adjacent tab transitions. Preserve
   // the loaded members while shared model notifications rebuild the tabs.
   final membersKey = GlobalKey();
+  final meterReplacementFocus = FocusNode();
   ViewModel get model => widget.model;
+
+  @override
+  void dispose() {
+    meterReplacementFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openMeterReplacement() async {
+    meterReplacementFocus.requestFocus();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => TransitionView(model: model),
+    );
+    if (!mounted) return;
+    if (saved != true) await model.refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          ModalRoute.isCurrentOf(context) == true &&
+          meterReplacementFocus.context != null) {
+        meterReplacementFocus.requestFocus();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -208,15 +232,10 @@ class _SettingsViewState extends State<SettingsView> {
                                         label: Text(l.createPoint),
                                       ),
                                     OutlinedButton(
+                                      focusNode: meterReplacementFocus,
                                       onPressed: model.busy
                                           ? null
-                                          : () => Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) => TransitionView(
-                                                  model: model,
-                                                ),
-                                              ),
-                                            ),
+                                          : _openMeterReplacement,
                                       child: Text(l.transitionTitle),
                                     ),
                                     OutlinedButton.icon(
