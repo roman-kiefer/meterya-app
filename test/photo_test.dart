@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:meterya_app/adaptive_form_dialog.dart';
 import 'package:meterya_app/api_service.dart';
 import 'package:meterya_app/backup_upload.dart';
 import 'package:meterya_app/backup_view_model.dart';
@@ -206,86 +207,75 @@ void main() {
     },
   );
   for (final width in [360.0, 1280.0]) {
-    testWidgets(
-      'reading method and photo page retain shared navigation at $width',
-      (tester) async {
-        tester.view.physicalSize = Size(width, 900);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final model =
-            ViewModel(
-                Repository(
-                  ApiService(
-                    MockClient((r) async => http.Response('{}', 200)),
-                    Uri.parse('http://localhost'),
-                  ),
+    testWidgets('photo entry closes back to its originating view at $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final model =
+          ViewModel(
+              Repository(
+                ApiService(
+                  MockClient((r) async => http.Response('{}', 200)),
+                  Uri.parse('http://localhost'),
                 ),
-              )
-              ..signedIn = true
-              ..workspace = const Workspace('workspace', 'House', 'MODERATOR')
-              ..points = [
-                Point('point', 'Meter', 'serial', 5, [
-                  const Register('register', 'IMPORT', 'kWh'),
-                ], []),
-              ];
-        await tester.pumpWidget(
-          MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: TextButton(
-                  onPressed: () => showReadingEntry(context, model),
-                  child: const Text('Start'),
-                ),
+              ),
+            )
+            ..signedIn = true
+            ..workspace = const Workspace('workspace', 'House', 'MODERATOR')
+            ..points = [
+              Point('point', 'Meter', 'serial', 5, [
+                const Register('register', 'IMPORT', 'kWh'),
+              ], []),
+            ];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showReadingEntry(context, model),
+                child: const Text('Start'),
               ),
             ),
           ),
+        ),
+      );
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      void expectFrame() {
+        expect(find.byType(WorkspaceScaffold), findsOneWidget);
+        expect(find.byType(ProfileMenu), findsOneWidget);
+        expect(find.byKey(const ValueKey('workspace-switch')), findsOneWidget);
+        expect(find.byType(BackButton), findsNothing);
+        expect(
+          width < 900
+              ? find.byTooltip('Menü öffnen')
+              : find.byType(NavigationRail),
+          findsOneWidget,
         );
-        await tester.tap(find.text('Start'));
-        await tester.pumpAndSettle();
-        void expectFrame() {
-          expect(find.byType(WorkspaceScaffold), findsOneWidget);
-          expect(find.byType(ProfileMenu), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('workspace-switch')),
-            findsOneWidget,
-          );
-          expect(find.byType(BackButton), findsNothing);
-          expect(
-            width < 900
-                ? find.byTooltip('Menü öffnen')
-                : find.byType(NavigationRail),
-            findsOneWidget,
-          );
-        }
+      }
 
-        expectFrame();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(Card),
-            matching: find.text('Ablesung per Foto'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expectFrame();
-        expect(find.text('Foto auswählen'), findsOneWidget);
-        if (width < 900) {
-          await tester.tap(find.byTooltip('Menü öffnen'));
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(
-          find.descendant(
-            of: find.byType(width < 900 ? NavigationDrawer : NavigationRail),
-            matching: find.text('Übersicht'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Start'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expectFrame();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Card),
+          matching: find.text('Ablesung per Foto'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AdaptiveFormDialog), findsOneWidget);
+      expect(find.byType(WorkspaceScaffold), findsNothing);
+      expect(find.text('Foto auswählen'), findsOneWidget);
+      await tester.tap(find.byTooltip('Abbrechen'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AdaptiveFormDialog), findsNothing);
+      expect(find.text('Start'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
     for (final brightness in Brightness.values) {
       testWidgets('photo requires review at $width in $brightness', (
         tester,
@@ -298,6 +288,12 @@ void main() {
         final api = ApiService(
           MockClient((r) async {
             requests.add(r);
+            if (r.url.path == '/api/v1/me') {
+              return http.Response(
+                jsonEncode({'csrf_token': 'csrf', 'workspaces': []}),
+                200,
+              );
+            }
             if (r.method == 'GET') return http.Response.bytes(image, 200);
             if (r.url.path.endsWith('/analyze')) {
               return http.Response(
@@ -329,14 +325,26 @@ void main() {
             theme: ThemeData(brightness: brightness),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: PhotoEntryView(
-                model: model,
-                picker: (_) => Future.value(Uint8List.fromList([1, 2, 3])),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => PhotoEntryView(
+                      model: model,
+                      picker: (_) =>
+                          Future.value(Uint8List.fromList([1, 2, 3])),
+                    ),
+                  ),
+                  child: const Text('Start'),
+                ),
               ),
             ),
           ),
         );
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Foto auswählen'));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
@@ -370,6 +378,10 @@ void main() {
         await tester.ensureVisible(save);
         await tester.tap(save);
         await tester.pumpAndSettle();
+        expect(find.byType(AdaptiveFormDialog), findsNothing);
+        expect(find.text('Start'), findsOneWidget);
+        expect(model.error, isNull);
+        final refresh = requests.singleWhere((r) => r.url.path == '/api/v1/me');
         final analysis = requests.singleWhere(
           (r) => r.url.path.endsWith('/analyze'),
         );
@@ -382,6 +394,10 @@ void main() {
         expect(
           requests.indexOf(analysis),
           lessThan(requests.indexOf(confirmation)),
+        );
+        expect(
+          requests.indexOf(refresh),
+          greaterThan(requests.indexOf(confirmation)),
         );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
