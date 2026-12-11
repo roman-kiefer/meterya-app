@@ -33,6 +33,8 @@ flutter build web
 
 For visible changes, check narrow and wide layouts, light and dark appearance, and keyboard interaction. Add focused tests when behavior changes and include screenshots where they help reviewers.
 
+Use the shared adaptive form dialog for forms and multi-step actions. Keep related steps in the same modal, with scrollable content, a visible close control, and a full-screen layout below 600 logical pixels. Return to the originating view on cancel or save and refresh its data after saving.
+
 Maintain both `lib/l10n/app_de.arb` and `lib/l10n/app_en.arb` for new UI text. Keep placeholder names and ICU select keys consistent, run `flutter gen-l10n`, and do not commit generated localization files or build output. See the README for language behavior.
 
 An end-to-end authentication check needs the API, Keycloak, and the same-origin proxy routes described in the README. Use a disposable deployment and synthetic household data.

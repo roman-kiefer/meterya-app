@@ -1,3 +1,4 @@
+import 'package:meterya_app/adaptive_form_dialog.dart';
 import 'package:meterya_app/billing_year_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,7 +167,7 @@ void main() {
       client.close();
     });
     testWidgets(
-      'simple overview has one action and selects its meter at $width',
+      'reading entry uses adaptive dialogs and selects a meter at $width',
       (tester) async {
         tester.view.physicalSize = Size(width, 1000);
         tester.view.devicePixelRatio = 1;
@@ -255,21 +256,50 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Kosten ${DateTime.now().year}'), findsOneWidget);
-        if (width < 900) {
-          await tester.tap(find.byTooltip('Menü öffnen'));
+        Future<void> openEntry(String method) async {
+          if (width < 900) {
+            await tester.tap(find.byTooltip('Menü öffnen'));
+            await tester.pumpAndSettle();
+          }
+          final action = find.widgetWithText(FilledButton, 'Ablesung erfassen');
+          await tester.ensureVisible(action);
+          await tester.tap(action);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(method));
           await tester.pumpAndSettle();
         }
-        await tester.ensureVisible(find.text('Ablesung erfassen'));
-        await tester.tap(find.text('Ablesung erfassen'));
+
+        final dialog = find.byType(AdaptiveFormDialog);
+        Size dialogSize() => tester.getSize(
+          find.descendant(of: dialog, matching: find.byType(Material)).first,
+        );
+
+        await openEntry('Ablesung per Foto');
+        expect(dialog, findsOneWidget);
+        final expectedSize = width < 600
+            ? Size(width, 1000)
+            : const Size(900, 952);
+        expect(dialogSize(), expectedSize);
+        expect(find.text('Foto auswählen'), findsOneWidget);
+        expect(find.text('Foto aufnehmen'), findsOneWidget);
+        await tester.tap(find.byTooltip('Abbrechen'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Manuell'));
-        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(find.text('7 kWh'), findsOneWidget);
+
+        await openEntry('Manuell');
+        expect(dialog, findsOneWidget);
+        expect(dialogSize(), expectedSize);
+        final dialogElement = tester.element(dialog);
         expect(find.text('Welchen Zähler ablesen?'), findsOneWidget);
         await tester.tap(find.text('Z2 · serial-Z2'));
         await tester.pumpAndSettle();
+        expect(tester.element(dialog), same(dialogElement));
         expect(find.byType(TextFormField), findsWidgets);
         await tester.tap(find.text('Abbrechen'));
         await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(find.text('7 kWh'), findsOneWidget);
         expect(requests, isEmpty);
         expect(tester.takeException(), isNull);
         model.dispose();

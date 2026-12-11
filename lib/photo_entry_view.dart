@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'adaptive_form_dialog.dart';
 import 'api_service.dart';
 import 'l10n/app_localizations.dart';
 import 'main.dart';
@@ -9,7 +10,6 @@ import 'photo_view_model.dart';
 import 'models.dart';
 import 'view_model.dart';
 import 'navigation.dart';
-import 'overview_frame.dart';
 
 class PhotoEntryView extends StatefulWidget {
   final ViewModel model;
@@ -29,6 +29,8 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
   int step = 0;
   String target = 'serial';
   bool checked = false;
+  bool refreshing = false;
+  bool get busy => vm.busy || refreshing;
   List<Map<String, dynamic>> edits = [];
   Rect? region;
   Offset? start;
@@ -153,7 +155,8 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
         'edits': edits,
         if (p.canAttach) 'existing_reading_id': p.existingReadingId,
       });
-    if (await vm.save(input)) {
+    if (await vm.save(input) && mounted) {
+      setState(() => refreshing = true);
       await widget.model.refresh();
       if (mounted) Navigator.of(context).pop();
     }
@@ -181,13 +184,13 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
           const SizedBox(height: 16),
           if (vm.proposal == null) ...[
             FilledButton.icon(
-              onPressed: vm.busy ? null : () => pick(false),
+              onPressed: busy ? null : () => pick(false),
               icon: const Icon(Icons.photo_library_outlined),
               label: Text(l.photoChoose),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: vm.busy ? null : () => pick(true),
+              onPressed: busy ? null : () => pick(true),
               icon: const Icon(Icons.camera_alt_outlined),
               label: Text(l.photoCamera),
             ),
@@ -200,33 +203,31 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: vm.busy ? null : () => edit({'rotation': 270}),
+                    onPressed: busy ? null : () => edit({'rotation': 270}),
                     icon: const Icon(Icons.rotate_left),
                     label: Text(l.photoRotateLeft),
                   ),
                   OutlinedButton.icon(
-                    onPressed: vm.busy ? null : () => edit({'rotation': 90}),
+                    onPressed: busy ? null : () => edit({'rotation': 90}),
                     icon: const Icon(Icons.rotate_right),
                     label: Text(l.photoRotateRight),
                   ),
                   OutlinedButton.icon(
-                    onPressed: vm.busy || crop == null
+                    onPressed: busy || crop == null
                         ? null
                         : () => edit({'crop': crop}),
                     icon: const Icon(Icons.crop),
                     label: Text(l.photoApplyCrop),
                   ),
                   TextButton(
-                    onPressed: vm.busy || edits.isEmpty
-                        ? null
-                        : () => edit(null),
+                    onPressed: busy || edits.isEmpty ? null : () => edit(null),
                     child: Text(l.photoResetImage),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: vm.busy
+                onPressed: busy
                     ? null
                     : () => setState(() {
                         step = 1;
@@ -250,7 +251,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
                           : l.photoValue,
                     ),
                     selected: target == field,
-                    onSelected: vm.busy
+                    onSelected: busy
                         ? null
                         : (_) => setState(() {
                             target = field;
@@ -261,7 +262,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
                 ),
               FilledButton.icon(
                 onPressed:
-                    vm.busy ||
+                    busy ||
                         crop == null ||
                         target == 'register' && point == null
                     ? null
@@ -287,7 +288,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
                       ),
                     ),
                 ],
-                onChanged: vm.busy
+                onChanged: busy
                     ? null
                     : (id) {
                         selectPoint(id);
@@ -313,7 +314,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
                       ),
                     ),
                 ],
-                onChanged: vm.busy
+                onChanged: busy
                     ? null
                     : (id) {
                         registerId = id;
@@ -323,14 +324,14 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
               const SizedBox(height: 16),
               TextField(
                 controller: date,
-                enabled: !vm.busy,
+                enabled: !busy,
                 decoration: InputDecoration(labelText: l.photoDate),
                 onChanged: (_) => changed(),
               ),
               const SizedBox(height: 16),
               TextField(
                 controller: value,
-                enabled: !vm.busy,
+                enabled: !busy,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -340,7 +341,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
               const SizedBox(height: 16),
               if (step == 1)
                 FilledButton(
-                  onPressed: vm.busy
+                  onPressed: busy
                       ? null
                       : () => setState(() {
                           step = 2;
@@ -366,14 +367,14 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: checked,
-                onChanged: vm.busy
+                onChanged: busy
                     ? null
                     : (v) => setState(() => checked = v ?? false),
                 title: Text(l.photoChecked),
               ),
               if (!complete) Text(l.photoCompleteFields),
               FilledButton.icon(
-                onPressed: vm.busy || !checked || !complete || !currentWorkspace
+                onPressed: busy || !checked || !complete || !currentWorkspace
                     ? null
                     : save,
                 icon: const Icon(Icons.save_outlined),
@@ -382,7 +383,7 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
             ],
             if (step > 0)
               TextButton(
-                onPressed: vm.busy
+                onPressed: busy
                     ? null
                     : () => setState(() {
                         step--;
@@ -418,106 +419,78 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
         ],
       );
       return PopScope(
-        canPop: !vm.busy,
-        child: WorkspaceScaffold(
-          appBar: WorkspaceAppBar(
-            model: widget.model,
-            title: const SizedBox.shrink(),
-            automaticallyImplyLeading: false,
-            showBillingYear: false,
-            busy: vm.busy,
-          ),
-          body: AppNavigationFrame(
-            model: widget.model,
-            selectedIndex: -1,
-            sectionRoot: false,
-            busy: vm.busy,
-            child: SingleChildScrollView(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          l.photoEntryTitle,
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(l.photoEntryHelp),
-                        const SizedBox(height: 20),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          children: [
-                            for (var n = 0; n < labels.length; n++)
-                              Chip(
-                                label: Text('${n + 1}. ${labels[n]}'),
-                                backgroundColor: n == step
-                                    ? Theme.of(
-                                        context,
-                                      ).colorScheme.secondaryContainer
-                                    : null,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        if (vm.busy) const LinearProgressIndicator(),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final wide = constraints.maxWidth >= 850;
-                            final picture = vm.preview == null
-                                ? const SizedBox.shrink()
-                                : Column(
-                                    children: [
-                                      _picture(
-                                        math.min(
-                                          wide
-                                              ? constraints.maxWidth - 420
-                                              : constraints.maxWidth,
-                                          700,
-                                        ),
-                                      ),
-                                      if (step < 2)
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 12,
-                                          ),
-                                          child: Text(
-                                            step == 0
-                                                ? l.photoEditHelp
-                                                : l.photoRegionHelp,
-                                          ),
-                                        ),
-                                    ],
-                                  );
-                            if (!wide) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  picture,
-                                  const SizedBox(height: 20),
-                                  fields,
-                                ],
-                              );
-                            }
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(child: picture),
-                                const SizedBox(width: 24),
-                                SizedBox(width: 380, child: fields),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
+        canPop: !busy,
+        child: AdaptiveFormDialog(
+          title: l.photoEntryTitle,
+          closeLabel: l.cancel,
+          onClose: busy ? null : () => Navigator.pop(context),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(l.photoEntryHelp),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    for (var n = 0; n < labels.length; n++)
+                      Chip(
+                        label: Text('${n + 1}. ${labels[n]}'),
+                        backgroundColor: n == step
+                            ? Theme.of(context).colorScheme.secondaryContainer
+                            : null,
+                      ),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 20),
+                if (busy) const LinearProgressIndicator(),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 780;
+                    final picture = vm.preview == null
+                        ? const SizedBox.shrink()
+                        : Column(
+                            children: [
+                              _picture(
+                                math.min(
+                                  wide
+                                      ? constraints.maxWidth - 420
+                                      : constraints.maxWidth,
+                                  700,
+                                ),
+                              ),
+                              if (step < 2)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  child: Text(
+                                    step == 0
+                                        ? l.photoEditHelp
+                                        : l.photoRegionHelp,
+                                  ),
+                                ),
+                            ],
+                          );
+                    if (!wide) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [picture, const SizedBox(height: 20), fields],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: picture),
+                        const SizedBox(width: 24),
+                        SizedBox(width: 380, child: fields),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
@@ -538,20 +511,20 @@ class _PhotoEntryViewState extends State<PhotoEntryView> {
         height: height,
         child: GestureDetector(
           key: const ValueKey('photo-working-image'),
-          onPanStart: vm.busy || step == 2
+          onPanStart: busy || step == 2
               ? null
               : (d) => setState(() {
                   start = pixel(d.localPosition);
                   region = null;
                 }),
-          onPanUpdate: vm.busy || step == 2
+          onPanUpdate: busy || step == 2
               ? null
               : (d) => setState(() {
                   if (start != null) {
                     region = Rect.fromPoints(start!, pixel(d.localPosition));
                   }
                 }),
-          onPanEnd: vm.busy || step == 2
+          onPanEnd: busy || step == 2
               ? null
               : (_) => setState(() {
                   if (region != null &&
