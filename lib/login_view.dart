@@ -8,6 +8,7 @@ class LoginView extends StatelessWidget {
   final String? error;
   final VoidCallback onLogin;
   final VoidCallback? onLogout;
+  final VoidCallback? onPilot;
   final Widget? footer;
   const LoginView({
     super.key,
@@ -15,6 +16,7 @@ class LoginView extends StatelessWidget {
     required this.onLogin,
     this.error,
     this.onLogout,
+    this.onPilot,
     this.footer,
   });
 
@@ -65,6 +67,15 @@ class LoginView extends StatelessWidget {
                               textAlign: TextAlign.center,
                             ),
                           ),
+                          if (onPilot != null) ...[
+                            const SizedBox(height: 12),
+                            TextButton(
+                              onPressed: busy ? null : onPilot,
+                              child: Text(
+                                AppLocalizations.of(context).pilotTitle,
+                              ),
+                            ),
+                          ],
                           if (onLogout != null) ...[
                             const SizedBox(height: 12),
                             TextButton(

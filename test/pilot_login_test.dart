@@ -1,0 +1,198 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:meterya_app/l10n/app_localizations.dart';
+import 'package:meterya_app/pilot_login_service.dart';
+import 'package:meterya_app/pilot_login_view.dart';
+
+void main() {
+  testWidgets('invitation requires confirmed enrollment and a separate login', (
+    tester,
+  ) async {
+    final redirects = <String>[];
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/auth/pilot/invitation':
+          expect(request.bodyFields['token'], 'invite-test');
+          return http.Response('{"stage":"refresh"}', 200);
+        case '/auth/pilot/state':
+          return http.Response(
+            '{"stage":"enroll","seed":"TESTSETUPKEY","csrf":"setup"}',
+            200,
+          );
+        case '/auth/pilot/enroll':
+          expect(request.bodyFields['csrf'], 'setup');
+          return request.bodyFields['code'] == '123456'
+              ? http.Response('{"stage":"login","notice":"enrolled"}', 200)
+              : http.Response('', 400);
+        default:
+          fail('Unexpected request');
+      }
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PilotLoginView(
+          service: PilotLoginService(client, Uri.parse('https://meterya.test')),
+          inviteToken: 'invite-test',
+          redirect: redirects.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Accept invitation'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'new test password');
+    for (final code in ['000000', '123456']) {
+      expect(find.text('TESTSETUPKEY'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, code);
+      await tester.tap(find.text('Activate local sign-in'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Local sign-in is ready'), findsOneWidget);
+    expect(redirects, isEmpty);
+  });
+  testWidgets(
+    'password reset requires MFA and returns to sign-in without opening the app',
+    (tester) async {
+      final redirects = <String>[];
+      final client = MockClient((request) async {
+        expect(request.url.hasQuery, false);
+        switch (request.url.path) {
+          case '/auth/pilot/reset/start':
+            expect(request.bodyFields['token'], 'link-test');
+            expect(request.bodyFields['password'], 'new test password');
+            return http.Response(
+              jsonEncode({
+                'stage': 'factor',
+                'reset': true,
+                'csrf': 'reset-csrf',
+              }),
+              200,
+            );
+          case '/auth/pilot/factor':
+            expect(request.bodyFields['csrf'], 'reset-csrf');
+            return request.bodyFields['code'] == '123456'
+                ? http.Response('{"stage":"resetDone"}', 200)
+                : http.Response('', 401);
+          default:
+            fail('Unexpected request');
+        }
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PilotLoginView(
+            service: PilotLoginService(
+              client,
+              Uri.parse('https://meterya.test'),
+            ),
+            resetToken: 'link-test',
+            redirect: redirects.add,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'new test password');
+      await tester.tap(find.text('Set new password'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Confirm the password reset'), findsOneWidget);
+      for (final code in ['000000', '123456']) {
+        expect(redirects, isEmpty);
+        await tester.enterText(find.byType(TextField), code);
+        await tester.tap(find.text('Verify authenticator code'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('All sessions ended'), findsOneWidget);
+      expect(redirects, isEmpty);
+      await tester.tap(find.text('Sign in'));
+      expect(redirects, ['/pilot']);
+    },
+  );
+  testWidgets('recovery opens the app only after confirming the new TOTP', (
+    tester,
+  ) async {
+    final redirects = <String>[];
+    var awaitingReplacement = false;
+    http.Response json(Map<String, Object> body) =>
+        http.Response(jsonEncode(body), 200);
+    final client = MockClient((request) async {
+      expect(request.headers['accept'], 'application/json');
+      switch (request.url.path) {
+        case '/auth/pilot/state':
+          return awaitingReplacement
+              ? json({
+                  'stage': 'recover',
+                  'csrf': 'recovery-csrf',
+                  'seed': 'TESTSETUPKEY',
+                })
+              : json({'stage': 'login'});
+        case '/auth/pilot/login':
+          expect(request.bodyFields['password'], 'test password');
+          return json({
+            'stage': 'factor',
+            'csrf': 'password-csrf',
+            'recovery_count': 1,
+          });
+        case '/auth/pilot/recover/start':
+          expect(request.bodyFields['csrf'], 'password-csrf');
+          expect(request.bodyFields['recovery_code'], 'one-time-code');
+          awaitingReplacement = true;
+          return json({'stage': 'refresh'});
+        case '/auth/pilot/recover':
+          expect(request.bodyFields['csrf'], 'recovery-csrf');
+          return request.bodyFields['code'] == '654321'
+              ? json({'stage': 'complete'})
+              : http.Response('', 401);
+        default:
+          fail('Unexpected request ${request.url.path}');
+      }
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PilotLoginView(
+          service: PilotLoginService(client, Uri.parse('https://meterya.test')),
+          redirect: redirects.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'user@example.test');
+    await tester.enterText(find.byType(TextField).at(1), 'test password');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pumpAndSettle();
+    expect(redirects, isEmpty);
+    await tester.tap(find.text('Use a recovery code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'one-time-code');
+    await tester.tap(find.text('Start recovery'));
+    await tester.pumpAndSettle();
+    expect(find.text('TESTSETUPKEY'), findsOneWidget);
+    expect(find.text('Continue to Meterya'), findsNothing);
+    expect(redirects, isEmpty);
+
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.tap(find.text('Confirm new factor'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Enter a valid code from the new authenticator.'),
+      findsOneWidget,
+    );
+    expect(redirects, isEmpty);
+
+    await tester.enterText(find.byType(TextField), '654321');
+    await tester.tap(find.text('Confirm new factor'));
+    await tester.pumpAndSettle();
+    expect(redirects, ['/']);
+  });
+}

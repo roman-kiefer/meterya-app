@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'api_service.dart';
 import 'models.dart';
+import 'pilot_login_service.dart';
 import 'repository.dart';
 import 'transition_model.dart';
 import 'meter_selection_store.dart';
@@ -11,6 +12,24 @@ class ViewModel extends ChangeNotifier {
   bool versionLoading = true;
   Future<void>? _versionRequest;
   bool _disposed = false;
+  bool pilotEnabled = false;
+  bool pilotAccount = false;
+  bool localSession = false;
+  bool localOnly = false;
+
+  Future<void> loadPilotAvailability(PilotLoginService service) async {
+    try {
+      final status = await service.availability();
+      if (_disposed) return;
+      pilotEnabled = status.enabled;
+      pilotAccount = status.account;
+      localSession = status.local;
+      localOnly = status.localOnly;
+      notifyListeners();
+    } catch (_) {
+      // The pilot is optional. Leave the regular Keycloak entry available.
+    }
+  }
 
   /// Fetch once per app instance, independently of session and workspace state.
   Future<void> loadVersion() => _versionRequest ??= _loadVersion();
@@ -195,6 +214,18 @@ class ViewModel extends ChangeNotifier {
     points = await repository.points(workspace!.id);
   });
 
+  void clearSession() {
+    signedIn = false;
+    repository.api.csrf = null;
+    repository.isOperator = false;
+    repository.subject = null;
+    workspaces = [];
+    workspace = null;
+    points = [];
+    meterTransitions = [];
+    hasHeatConfiguration = false;
+  }
+
   Future<bool> run(Future<void> Function() action) async {
     if (busy) return false;
     busy = true;
@@ -206,8 +237,7 @@ class ViewModel extends ChangeNotifier {
     } on ApiException catch (e) {
       error = e.code;
       if (e.code == 'AUTHENTICATION_REQUIRED') {
-        signedIn = false;
-        repository.api.csrf = null;
+        clearSession();
       }
       return false;
     } catch (_) {

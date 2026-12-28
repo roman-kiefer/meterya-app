@@ -210,18 +210,7 @@ class _SettingsViewState extends State<SettingsView> {
                                   l.backupTitle,
                                   l.settingsBackupHelp,
                                   [
-                                    OutlinedButton.icon(
-                                      onPressed: model.busy
-                                          ? null
-                                          : () => Navigator.of(context).push(
-                                              MaterialPageRoute<void>(
-                                                builder: (_) =>
-                                                    BackupView(model: model),
-                                              ),
-                                            ),
-                                      icon: const Icon(Icons.backup_outlined),
-                                      label: Text(l.backupTitle),
-                                    ),
+                                    BackupButton(model: model),
                                   ],
                                 ),
                             ]),

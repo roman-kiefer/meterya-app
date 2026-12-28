@@ -20,7 +20,7 @@ Future<void> signOut(BuildContext context, ViewModel model) async {
   }
 }
 
-enum _ProfileAction { edit, logout }
+enum _ProfileAction { edit, pilot, logout }
 
 /// The same account actions appear on every workspace route.
 class ProfileMenu extends StatelessWidget {
@@ -46,12 +46,19 @@ class ProfileMenu extends StatelessWidget {
                 ),
               );
             }
+          case _ProfileAction.pilot:
+            navigate('/pilot');
           case _ProfileAction.logout:
             signOut(context, model);
         }
       },
       itemBuilder: (_) => [
         PopupMenuItem(value: _ProfileAction.edit, child: Text(l.editProfile)),
+        if (model.pilotAccount)
+          PopupMenuItem(
+            value: _ProfileAction.pilot,
+            child: Text(model.localSession ? l.pilotSecurity : l.pilotTitle),
+          ),
         PopupMenuItem(value: _ProfileAction.logout, child: Text(l.logout)),
       ],
     );

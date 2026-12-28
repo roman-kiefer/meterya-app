@@ -5,6 +5,7 @@ import 'navigation.dart';
 import 'overview_frame.dart';
 import 'profile_menu.dart';
 import 'profile_model.dart';
+import 'local_profile_controls.dart';
 import 'view_model.dart';
 
 class ProfileView extends StatefulWidget {
@@ -97,7 +98,9 @@ class _ProfileViewState extends State<ProfileView> {
           onPressed: profile.busy
               ? null
               : () => navigate(
-                  configured == true && key != 'password'
+                  user?.local == true
+                      ? '/pilot'
+                      : configured == true && key != 'password'
                       ? '/auth/profile/security'
                       : '/auth/account/$key',
                 ),
@@ -233,17 +236,21 @@ class _ProfileViewState extends State<ProfileView> {
                       const SizedBox(height: 12),
                       SelectableText(user.email),
                       const SizedBox(height: 12),
-                      Text(l.profileEmailHelp),
-                      const SizedBox(height: 20),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton(
-                          onPressed: profile.busy
-                              ? null
-                              : () => navigate('/auth/account/email'),
-                          child: Text(l.changeEmail),
+                      if (user.local)
+                        LocalEmailControl(api: widget.model.repository.api)
+                      else ...[
+                        Text(l.profileEmailHelp),
+                        const SizedBox(height: 20),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton(
+                            onPressed: profile.busy
+                                ? null
+                                : () => navigate('/auth/account/email'),
+                            child: Text(l.changeEmail),
+                          ),
                         ),
-                      ),
+                      ],
                     ]),
                     card([
                       Text(
@@ -251,7 +258,7 @@ class _ProfileViewState extends State<ProfileView> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 12),
-                      Text(l.profileSecurityHelp),
+                      if (!user.local) Text(l.profileSecurityHelp),
                       const SizedBox(height: 20),
                       for (final entry in {
                         'password': l.methodPassword,
@@ -263,6 +270,8 @@ class _ProfileViewState extends State<ProfileView> {
                         if (entry.key != 'recovery') const Divider(height: 1),
                       ],
                     ]),
+                    if (user.canManageAccounts)
+                      card([LocalAccounts(api: widget.model.repository.api)]),
                   ],
                 ],
               ),
