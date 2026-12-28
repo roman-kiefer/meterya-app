@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'version_footer.dart';
 import 'profile_menu.dart';
+import 'backup_view.dart';
 import 'profile_view.dart';
 import 'login_view.dart';
+import 'pilot_login_service.dart';
+import 'pilot_login_view.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -17,9 +20,28 @@ import 'overview_frame.dart';
 import 'app_theme.dart';
 
 void main() {
-  final model = ViewModel(Repository(ApiService(http.Client(), Uri.base)));
-  runApp(MeteryaApp(model: model));
+  listenForAccountLinks();
+  final reset =
+      Uri.base.path == '/pilot' && Uri.base.fragment.startsWith('reset=');
+  final resetToken = reset ? Uri.base.fragment.substring(6) : null;
+  final inviteToken =
+      Uri.base.path == '/pilot' && Uri.base.fragment.startsWith('invite=')
+      ? Uri.base.fragment.substring(7)
+      : null;
+  if (reset || inviteToken != null) clearPilotFragment();
+  final client = http.Client();
+  final model = ViewModel(Repository(ApiService(client, Uri.base)));
+  final pilot = PilotLoginService(client, Uri.base);
+  runApp(
+    MeteryaApp(
+      model: model,
+      pilot: pilot,
+      resetToken: resetToken,
+      inviteToken: inviteToken,
+    ),
+  );
   unawaited(model.loadVersion());
+  unawaited(model.loadPilotAvailability(pilot));
   final invitation = Uri.base.path == '/invitations/accept'
       ? Uri.base.queryParameters['token']
       : null;
@@ -53,7 +75,16 @@ Future<void> initializeSession(
 
 class MeteryaApp extends StatelessWidget {
   final ViewModel model;
-  const MeteryaApp({super.key, required this.model});
+  final PilotLoginService? pilot;
+  final String? resetToken;
+  final String? inviteToken;
+  const MeteryaApp({
+    super.key,
+    required this.model,
+    this.pilot,
+    this.resetToken,
+    this.inviteToken,
+  });
   @override
   Widget build(BuildContext context) => MaterialApp(
     onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
@@ -62,8 +93,25 @@ class MeteryaApp extends StatelessWidget {
     theme: meteryaTheme(),
     darkTheme: meteryaTheme(brightness: Brightness.dark),
     themeMode: ThemeMode.system,
-    initialRoute: Uri.base.path == '/profile' ? '/profile' : '/',
-    routes: {'/profile': (_) => ProfileView(model: model)},
+    initialRoute: switch (Uri.base.path) {
+      '/profile' => '/profile',
+      '/pilot' when pilot != null => '/pilot',
+      _ => '/',
+    },
+    routes: {
+      '/profile': (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          return ProfileView(model: model);
+        },
+      ),
+      if (pilot case final service?)
+        '/pilot': (_) => PilotLoginView(
+          service: service,
+          resetToken: resetToken,
+          inviteToken: inviteToken,
+        ),
+    },
     home: Home(model: model),
   );
 }
@@ -156,6 +204,10 @@ class Home extends StatelessWidget {
               loading: model.versionLoading,
             ),
             busy: model.busy,
+            onPilot:
+                model.pilotEnabled && !model.localOnly && invitation == null
+                ? () => navigate('/pilot')
+                : null,
             onLogout: model.signedIn ? () => signOut(context, model) : null,
             error:
                 model.error == null || model.error == 'AUTHENTICATION_REQUIRED'
@@ -215,7 +267,15 @@ class Home extends StatelessWidget {
                             ),
                           )
                       else if (model.workspaces.isEmpty)
-                        Text(l.noWorkspace),
+                        if (model.repository.isOperator) ...[
+                          Text(l.operatorRestoreHint),
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: BackupButton(model: model),
+                          ),
+                        ] else
+                          Text(l.noWorkspace),
                       if (model.workspace != null) ...[
                         OverviewDashboard(
                           key: ValueKey('dashboard-${model.workspace!.id}'),

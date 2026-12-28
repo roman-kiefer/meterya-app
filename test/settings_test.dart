@@ -529,7 +529,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(fixture.model.signedIn, isFalse);
       expect(fixture.model.repository.api.csrf, isNull);
-      expect(fixture.model.workspace!.name, 'Haushalt');
+      expect(fixture.model.workspace, isNull);
+      expect(fixture.model.workspaces, isEmpty);
+      expect(fixture.model.points, isEmpty);
       expect(
         find.text(
           'Deine Anmeldung ist abgelaufen. Bitte erneut anmelden und die Änderung danach wiederholen.',
@@ -544,6 +546,7 @@ void main() {
       fixture.expired = false;
       await fixture.model.initialize();
       await tester.pumpAndSettle();
+      expect(fixture.model.workspace!.name, 'Haushalt');
       expect(find.text('Workspace umbenennen'), findsOneWidget);
       expect(fixture.model.repository.api.csrf, 'csrf');
       fixture.dispose();

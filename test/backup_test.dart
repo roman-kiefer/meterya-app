@@ -7,6 +7,7 @@ import 'package:meterya_app/api_service.dart';
 import 'package:meterya_app/backup_view.dart';
 import 'package:meterya_app/backup_view_model.dart';
 import 'package:meterya_app/l10n/app_localizations.dart';
+import 'package:meterya_app/main.dart' show Home;
 import 'package:meterya_app/repository.dart';
 import 'package:meterya_app/view_model.dart';
 
@@ -21,6 +22,60 @@ final preview = {
 };
 
 void main() {
+  test('expired session clears cached operator and identity data', () async {
+    final api = ApiService(
+      MockClient((_) async => http.Response('{}', 401)),
+      Uri.parse('https://meterya.test/'),
+    )..csrf = 'old';
+    final repository = Repository(api)
+      ..subject = 'operator'
+      ..isOperator = true;
+    final model = ViewModel(repository)
+      ..signedIn = true
+      ..hasHeatConfiguration = true;
+    expect(
+      await model.run(
+        () async => throw const ApiException('AUTHENTICATION_REQUIRED'),
+      ),
+      isFalse,
+    );
+    expect(model.signedIn, isFalse);
+    expect(repository.isOperator, isFalse);
+    expect(repository.subject, isNull);
+    expect(api.csrf, isNull);
+    expect(model.hasHeatConfiguration, isFalse);
+  });
+  for (final operator in [true, false]) {
+    testWidgets('empty workspace restore access for operator=$operator', (
+      tester,
+    ) async {
+      final api = ApiService(
+        MockClient((_) async => http.Response('{}', 200)),
+        Uri.parse('https://meterya.test/'),
+      );
+      final model = ViewModel(Repository(api)..isOperator = operator)
+        ..signedIn = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Home(model: model),
+        ),
+      );
+      final button = find.byType(BackupButton);
+      if (!operator) {
+        expect(button, findsNothing);
+        expect(find.textContaining('Active access'), findsOneWidget);
+        return;
+      }
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(BackupView), findsOneWidget);
+      expect(find.textContaining('auth-backup'), findsOneWidget);
+      expect(find.text('Select and validate backup'), findsOneWidget);
+    });
+  }
   test(
     'raw backup stays exact and failed selection clears prior preview',
     () async {

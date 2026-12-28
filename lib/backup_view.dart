@@ -10,6 +10,22 @@ import 'report_delivery.dart';
 import 'view_model.dart';
 import 'overview_frame.dart';
 
+class BackupButton extends StatelessWidget {
+  final ViewModel model;
+  const BackupButton({super.key, required this.model});
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: model.busy
+        ? null
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => BackupView(model: model)),
+          ),
+    icon: const Icon(Icons.backup_outlined),
+    label: Text(AppLocalizations.of(context).backupTitle),
+  );
+}
+
 class BackupView extends StatefulWidget {
   final ViewModel model;
   final Future<({String name, String contents})?> Function()? pickFile;
@@ -187,11 +203,7 @@ class _BackupViewState extends State<BackupView> {
                               ? null
                               : () async {
                                   if (await backup.restore()) {
-                                    widget.model.signedIn = false;
-                                    widget.model.workspaces = [];
-                                    widget.model.workspace = null;
-                                    widget.model.points = [];
-                                    widget.model.repository.isOperator = false;
+                                    widget.model.clearSession();
                                     await widget.model.refresh();
                                   }
                                 },

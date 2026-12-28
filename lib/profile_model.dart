@@ -3,7 +3,7 @@ import 'api_service.dart';
 
 class UserProfile {
   final String username, firstName, lastName, email;
-  final bool emailVerified;
+  final bool emailVerified, local, canManageAccounts;
   final Map<String, bool> authenticationMethods;
   const UserProfile({
     required this.username,
@@ -11,6 +11,8 @@ class UserProfile {
     required this.lastName,
     required this.email,
     required this.emailVerified,
+    this.local = false,
+    this.canManageAccounts = false,
     required this.authenticationMethods,
   });
   factory UserProfile.fromJson(Map<String, dynamic> value) => UserProfile(
@@ -18,6 +20,8 @@ class UserProfile {
     firstName: value['firstName'] as String? ?? '',
     lastName: value['lastName'] as String? ?? '',
     email: value['email'] as String? ?? '',
+    local: value["local"] == true,
+    canManageAccounts: value["canManageAccounts"] == true,
     emailVerified: value['emailVerified'] == true,
     authenticationMethods: {
       for (final entry
