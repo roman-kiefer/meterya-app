@@ -9,6 +9,30 @@ import 'package:meterya_app/pilot_login_service.dart';
 import 'package:meterya_app/pilot_login_view.dart';
 
 void main() {
+  testWidgets('existing member invitation requires a passkey', (tester) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"stage":"enroll","passkey":true,"passkey_only":true,"csrf":"bound"}',
+        200,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PilotLoginView(
+          service: PilotLoginService(client, Uri.parse('https://meterya.test')),
+          createPasskey: (_) async => {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Create passkey'), findsOneWidget);
+    expect(find.text('Use an authenticator app instead'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
   testWidgets(
     'migration offers passkey first, preserves TOTP choice and requires login',
     (tester) async {

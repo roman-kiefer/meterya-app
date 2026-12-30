@@ -59,7 +59,7 @@
   "pilotResetInvalid": "Prüfe die Passwortlänge oder fordere einen neuen Link an.",
   "pilotConfirmReset": "Bestätige den Passwortreset. Bei einem Wiederherstellungscode musst du zusätzlich einen neuen Faktor einrichten.",
   "pilotResetDone": "Passwort geändert. Alle Sitzungen wurden beendet. Melde dich erneut an.",
-  "pilotInvitationHint": "Bestätige deine E-Mail-Adresse über diese Einladung. Für ein neues Konto benötigst du ein Passwort und eine Authenticator-App.",
+  "pilotInvitationHint": "Bestätige deine E-Mail-Adresse, um die Einrichtung der lokalen Anmeldung mit einem zweiten Faktor zu starten.",
   "pilotAcceptInvitation": "Einladung annehmen",
   "pilotInviteInvalid": "Diese Einladung ist nicht mehr verfügbar. Bitte fordere eine neue Einladung an.",
   "pilotInviteLogin": "Melde dich mit dem eingeladenen lokalen Konto an und öffne danach den Einladungslink erneut.",

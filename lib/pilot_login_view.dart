@@ -412,12 +412,18 @@ class _PilotLoginViewState extends State<PilotLoginView> {
           () => _handle(() => _service.start(csrf)),
         ),
       ],
-      PilotStage.enroll when _canEnrollPasskey && !_usingTotp => [
-        Text(_l.pilotPasskeySetup),
-        _passwordField(enroll: true),
-        _button(_l.pilotCreatePasskey, () => _enrollPasskey(csrf)),
-        _button(_l.pilotChooseTotp, _toggleEnrollment, secondary: true),
+      PilotStage.enroll when state.passkeyOnly && !_canEnrollPasskey => [
+        Text(_l.pilotUnsupportedPasskey),
       ],
+      PilotStage.enroll
+          when _canEnrollPasskey && (!_usingTotp || state.passkeyOnly) =>
+        [
+          Text(_l.pilotPasskeySetup),
+          _passwordField(enroll: true),
+          _button(_l.pilotCreatePasskey, () => _enrollPasskey(csrf)),
+          if (!state.passkeyOnly)
+            _button(_l.pilotChooseTotp, _toggleEnrollment, secondary: true),
+        ],
       PilotStage.enroll => [
         Text(_l.pilotAuthenticatorSetup),
         SelectableText(state.seed ?? ''),

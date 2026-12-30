@@ -9,7 +9,7 @@
   "pilotResetInvalid": "Check the password length or request a new link.",
   "pilotConfirmReset": "Confirm the password reset. A recovery code also requires setting up a new factor.",
   "pilotResetDone": "Password changed. All sessions ended. Sign in again.",
-  "pilotInvitationHint": "Verify your email address with this invitation. A new account requires a password and an authenticator app.",
+  "pilotInvitationHint": "Verify your email address to start setting up local sign-in with a second factor.",
   "pilotAcceptInvitation": "Accept invitation",
   "pilotInviteInvalid": "This invitation is unavailable. Request a new invitation.",
   "pilotInviteLogin": "Sign in with the invited local account, then open the invitation link again.",
