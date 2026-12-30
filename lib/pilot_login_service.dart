@@ -30,6 +30,7 @@ class PilotState {
   final String? seed;
   final String? location;
   final bool passkey;
+  final bool passkeyOnly;
   final bool manageRecovery;
   final int passkeyCount;
   final int recoveryCount;
@@ -47,6 +48,7 @@ class PilotState {
       location = json['location'] as String?,
       keys = List<Map<String, dynamic>>.from(json['keys'] ?? const []),
       sessions = List<Map<String, dynamic>>.from(json['sessions'] ?? const []),
+      passkeyOnly = json['passkey_only'] == true,
       passkey = json['passkey'] == true,
       manageRecovery = json['manage_recovery'] == true,
       passkeyCount = json['passkey_count'] as int? ?? 0,
@@ -135,6 +137,23 @@ class PilotLoginService {
     final next = PilotState.fromJson(_json(response));
     return next.stage == PilotStage.refresh ? state() : next;
   }
+
+  Future<Map<String, dynamic>> enrollmentOptions(
+    String csrf,
+    String password,
+  ) async {
+    final response = await _passkeyPost('enroll/options', csrf, {
+      'password': password,
+    });
+    return _json(response)['publicKey'] as Map<String, dynamic>;
+  }
+
+  Future<PilotState> enrollPasskey(
+    String csrf,
+    Map<String, dynamic> credential,
+  ) async => PilotState.fromJson(
+    _json(await _passkeyPost('enroll/finish', csrf, credential)),
+  );
 
   Future<Map<String, dynamic>> passkeyOptions(
     String csrf,
