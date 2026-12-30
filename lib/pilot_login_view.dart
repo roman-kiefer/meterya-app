@@ -8,6 +8,8 @@ import 'pilot_passkey.dart';
 
 class PilotLoginView extends StatefulWidget {
   final PilotLoginService service;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic>)?
+  createPasskey;
   final String? resetToken;
   final String? inviteToken;
   final void Function(String) redirect;
@@ -15,6 +17,7 @@ class PilotLoginView extends StatefulWidget {
   const PilotLoginView({
     super.key,
     required this.service,
+    this.createPasskey,
     this.resetToken,
     this.inviteToken,
     this.redirect = navigate,
@@ -33,6 +36,24 @@ class _PilotLoginViewState extends State<PilotLoginView> {
   String? _error;
   bool _busy = false;
   bool _usingRecovery = false;
+  bool _usingTotp = false;
+  bool get _canEnrollPasskey =>
+      _state?.passkey == true &&
+      (widget.createPasskey != null || pilotPasskeysSupported);
+
+  Future<void> _enrollPasskey(String csrf) => _handle(() async {
+    final options = await _service.enrollmentOptions(csrf, _password.text);
+    final credential =
+        await (widget.createPasskey?.call(options) ??
+            requestPilotPasskey(options, register: true));
+    return _service.enrollPasskey(csrf, credential);
+  }, invalidMessage: _l.pilotPasskeyEnrollmentError);
+
+  void _toggleEnrollment() => setState(() {
+    _usingTotp = !_usingTotp;
+    _code.clear();
+    _error = null;
+  });
 
   PilotLoginService get _service => widget.service;
   AppLocalizations get _l => AppLocalizations.of(context);
@@ -105,6 +126,7 @@ class _PilotLoginViewState extends State<PilotLoginView> {
     _password.clear();
     setState(() {
       _state = state;
+      _usingTotp = false;
       _usingRecovery = false;
     });
   }
@@ -249,7 +271,10 @@ class _PilotLoginViewState extends State<PilotLoginView> {
       children: [
         Expanded(child: Text(name)),
         if (state.manageRecovery) ...[
-          for (final action in ['rename', 'remove'])
+          for (final action in [
+            'rename',
+            if (!state.passkeyOnly || state.passkeyCount > 1) 'remove',
+          ])
             IconButton(
               tooltip: action == 'rename' ? _l.pilotRename : _l.pilotRemove,
               onPressed: _busy
@@ -387,6 +412,18 @@ class _PilotLoginViewState extends State<PilotLoginView> {
           () => _handle(() => _service.start(csrf)),
         ),
       ],
+      PilotStage.enroll when state.passkeyOnly && !_canEnrollPasskey => [
+        Text(_l.pilotUnsupportedPasskey),
+      ],
+      PilotStage.enroll
+          when _canEnrollPasskey && (!_usingTotp || state.passkeyOnly) =>
+        [
+          Text(_l.pilotPasskeySetup),
+          _passwordField(enroll: true),
+          _button(_l.pilotCreatePasskey, () => _enrollPasskey(csrf)),
+          if (!state.passkeyOnly)
+            _button(_l.pilotChooseTotp, _toggleEnrollment, secondary: true),
+        ],
       PilotStage.enroll => [
         Text(_l.pilotAuthenticatorSetup),
         SelectableText(state.seed ?? ''),
@@ -399,6 +436,8 @@ class _PilotLoginViewState extends State<PilotLoginView> {
             invalidMessage: _l.pilotInvalidEnrollment,
           ),
         ),
+        if (_canEnrollPasskey)
+          _button(_l.pilotUsePasskey, _toggleEnrollment, secondary: true),
       ],
       PilotStage.factor when _usingRecovery => [
         if (state.reset) Text(_l.pilotConfirmReset),
@@ -416,15 +455,19 @@ class _PilotLoginViewState extends State<PilotLoginView> {
         if (state.reset) Text(_l.pilotConfirmReset),
         if (state.passkey && pilotPasskeysSupported)
           _button(_l.pilotUsePasskey, () => _usePasskey(csrf, register: false)),
-        _codeField(_l.pilotTotpCode),
-        _button(
-          _l.pilotVerifyTotp,
-          () => _handle(
-            () => _service.totp(csrf, _code.text.trim()),
-            invalidMessage: _l.pilotInvalidTotp,
+        if (state.passkeyOnly && !pilotPasskeysSupported)
+          Text(_l.pilotUnsupportedPasskey),
+        if (!state.passkeyOnly) ...[
+          _codeField(_l.pilotTotpCode),
+          _button(
+            _l.pilotVerifyTotp,
+            () => _handle(
+              () => _service.totp(csrf, _code.text.trim()),
+              invalidMessage: _l.pilotInvalidTotp,
+            ),
+            secondary: state.passkey && pilotPasskeysSupported,
           ),
-          secondary: state.passkey && pilotPasskeysSupported,
-        ),
+        ],
         if (state.recoveryCount > 0)
           TextButton(
             onPressed: _busy ? null : _toggleRecovery,

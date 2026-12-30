@@ -9,6 +9,87 @@ import 'package:meterya_app/pilot_login_service.dart';
 import 'package:meterya_app/pilot_login_view.dart';
 
 void main() {
+  testWidgets('existing member invitation requires a passkey', (tester) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"stage":"enroll","passkey":true,"passkey_only":true,"csrf":"bound"}',
+        200,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: PilotLoginView(
+          service: PilotLoginService(client, Uri.parse('https://meterya.test')),
+          createPasskey: (_) async => {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Create passkey'), findsOneWidget);
+    expect(find.text('Use an authenticator app instead'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets(
+    'migration offers passkey first, preserves TOTP choice and requires login',
+    (tester) async {
+      final redirects = <String>[];
+      final client = MockClient((request) async {
+        if (request.url.path == '/auth/pilot/state') {
+          return http.Response(
+            '{"stage":"enroll","passkey":true,"csrf":"bound","seed":"ALTERNATIVE"}',
+            200,
+          );
+        }
+        expect(request.headers['X-CSRF-Token'], 'bound');
+        if (request.url.path == '/auth/pilot/passkeys/enroll/options') {
+          expect(jsonDecode(request.body), {
+            'password': 'unique password for test',
+          });
+          return http.Response('{"publicKey":{"challenge":"challenge"}}', 200);
+        }
+        expect(request.url.path, '/auth/pilot/passkeys/enroll/finish');
+        expect(jsonDecode(request.body), {'id': 'credential'});
+        return http.Response('{"stage":"login","notice":"enrolled"}', 200);
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PilotLoginView(
+            service: PilotLoginService(
+              client,
+              Uri.parse('https://meterya.test'),
+            ),
+            redirect: redirects.add,
+            createPasskey: (options) async {
+              expect(options['challenge'], 'challenge');
+              return {'id': 'credential'};
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ALTERNATIVE'), findsNothing);
+      await tester.enterText(
+        find.byType(TextField),
+        'unique password for test',
+      );
+      await tester.tap(find.text('Use an authenticator app instead'));
+      await tester.pumpAndSettle();
+      expect(find.text('ALTERNATIVE'), findsOneWidget);
+      await tester.tap(find.text('Use passkey'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create passkey'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Local sign-in is ready'), findsOneWidget);
+      expect(redirects, isEmpty);
+    },
+  );
   testWidgets('invitation requires confirmed enrollment and a separate login', (
     tester,
   ) async {
